@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DynamicIsland</AssemblyName>
+    <RootNamespace>DynamicIsland</RootNamespace>
+    <ApplicationIcon>assets\icon.ico</ApplicationIcon>
+
+    <Product>Dynamic Island for Windows</Product>
+    <AssemblyTitle>Dynamic Island for Windows</AssemblyTitle>
+    <Description>An iPhone-style Dynamic Island for Windows that shows and controls the media playing on your PC.</Description>
+    <Authors>matheusalisson</Authors>
+    <Company>matheusalisson</Company>
+    <Copyright>Copyright (c) 2026 matheusalisson</Copyright>
+    <Version>1.0.0</Version>
+    <RepositoryUrl>https://github.com/matheusalisson/windows-dynamic-island</RepositoryUrl>
+  </PropertyGroup>
+
+  <!-- Single-file publish settings (used by build/publish.ps1) -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <!-- Note: EnableCompressionInSingleFile is intentionally off. It halves the exe size
+       but roughly doubles RAM use, because the whole bundle is decompressed into memory. -->
+
+  <ItemGroup>
+    <Resource Include="assets\icon.ico" />
+  </ItemGroup>
+
+</Project>
