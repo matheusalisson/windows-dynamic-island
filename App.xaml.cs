@@ -17,6 +17,7 @@ public partial class App : Application
     private Forms.ToolStripMenuItem? _toggleItem;
     private Forms.ToolStripMenuItem? _startupItem;
     private MainWindow? _window;
+    private SettingsWindow? _settings;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -52,6 +53,7 @@ public partial class App : Application
         };
 
         Forms.Application.EnableVisualStyles();
+        Settings.Load();
 
         _window = new MainWindow();
         _window.Show();
@@ -74,14 +76,21 @@ public partial class App : Application
         };
         _startupItem.CheckedChanged += (_, _) => StartupManager.Set(_startupItem.Checked);
 
+        var settings = new Forms.ToolStripMenuItem("Settings...");
+        settings.Click += (_, _) => OpenSettings();
+
         var exit = new Forms.ToolStripMenuItem("Exit");
         exit.Click += (_, _) => ExitApp();
 
         menu.Items.AddRange(new Forms.ToolStripItem[]
         {
-            title, new Forms.ToolStripSeparator(), _toggleItem, _startupItem, new Forms.ToolStripSeparator(), exit,
+            title, new Forms.ToolStripSeparator(), _toggleItem, _startupItem, settings, new Forms.ToolStripSeparator(), exit,
         });
-        menu.Opening += (_, _) => _startupItem.Checked = StartupManager.IsEnabled;
+        menu.Opening += (_, _) =>
+        {
+            _startupItem.Checked = StartupManager.IsEnabled;
+            _toggleItem.Text = _window?.UserHidden == true ? "Show island" : "Hide island";
+        };
 
         _tray = new Forms.NotifyIcon
         {
@@ -101,6 +110,19 @@ public partial class App : Application
         if (_window == null) return;
         _window.UserHidden = !_window.UserHidden;
         if (_toggleItem != null) _toggleItem.Text = _window.UserHidden ? "Show island" : "Hide island";
+    }
+
+    public void OpenSettings()
+    {
+        if (_settings != null)
+        {
+            _settings.Activate();
+            return;
+        }
+        _settings = new SettingsWindow();
+        _settings.Closed += (_, _) => _settings = null;
+        _settings.Show();
+        _settings.Activate();
     }
 
     public void ExitApp()

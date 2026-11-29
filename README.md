@@ -46,12 +46,12 @@ See what's playing, which app is playing it, the album art, and control everythi
 - Play / pause, previous, next.
 - **Seek** by clicking or dragging the progress bar (elapsed and remaining time are shown).
 - **Shuffle** and **repeat** (off → all → one), when the source app supports them.
-- **System volume** slider and mute button, or scroll the mouse wheel anywhere on the island.
+- **Volume** slider and mute button for **the app that is playing** (like the Windows volume mixer), or the system volume if you prefer. Scroll the mouse wheel anywhere on the island to change it.
 - Click the cover art or the app name to **bring the source app to the front**.
 
-**Multiple sources**
-- When several apps are playing or paused (for example Spotify and a YouTube tab), the `‹ 1/2 ›` switcher lets you choose which one to show and control.
-- When a different app starts playing, it automatically takes over the island.
+**Shows only what is actually playing**
+- The island follows the app that is playing right now. Apps that are open but paused or idle are ignored.
+- When you pause, the track stays on the island so you can resume it; when a different app starts playing, it takes over.
 
 **Behaves like the real thing**
 - **Compact** state with a mini cover and an animated equalizer.
@@ -59,7 +59,14 @@ See what's playing, which app is playing it, the album art, and control everythi
 - **Peeks** open by itself for a few seconds when the track changes.
 - **Hides automatically** while a fullscreen game or video is in the foreground.
 - Never steals focus from the window you're working in, and stays out of the taskbar and Alt+Tab.
-- Tray icon and right-click menu with **Hide island**, **Start with Windows** and **Exit**.
+- Tray icon and right-click menu with **Hide island**, **Start with Windows**, **Settings** and **Exit**.
+
+**Settings**
+- Choose the **monitor** the island sits on and its **size** (small to extra large).
+- Change the **hover delay**, whether it **opens on track change** and for how long.
+- Choose whether the volume controls change the **app volume** or the **system volume**.
+- Turn off **hiding in fullscreen**.
+- Saved in `%LOCALAPPDATA%\DynamicIsland\settings.json`.
 - Lightweight: a single native window, no browser engine.
 
 ## Screenshots
@@ -113,13 +120,12 @@ The app doesn't write anything else to your system.
 | Play / pause / previous / next buttons | Controls the current source |
 | Click or drag the progress bar | Seeks within the track |
 | Shuffle / repeat buttons | Toggles shuffle; cycles repeat off → all → one |
-| Volume bar / speaker button | Sets the system volume / toggles mute |
+| Volume bar / speaker button | Sets the volume of the playing app (or system volume) / toggles mute |
 | Mouse wheel over the island | Volume up / down |
 | Click the cover art or the app name | Brings the source app to the front |
-| `‹` `›` next to `1/2` | Switches between media sources |
-| Right-click the island | Start with Windows, Hide island, Exit |
+| Right-click the island | Start with Windows, Hide island, Settings, Exit |
 | Tray icon: left click | Shows the island for a few seconds |
-| Tray icon: right click | Hide/Show island, Start with Windows, Exit |
+| Tray icon: right click | Hide/Show island, Start with Windows, Settings, Exit |
 
 ## Supported apps
 
@@ -158,12 +164,12 @@ Some apps report more than others:
   [`GlobalSystemMediaTransportControlsSessionManager`](https://learn.microsoft.com/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
   (System Media Transport Controls, "SMTC"). The app subscribes to session, playback, timeline and metadata events, so it reacts instantly without polling.
 - **Track position** is reported by Windows only when something changes, so the island estimates it in between from the last timestamp and playback rate.
-- **Which session is shown:** one you picked with the switcher stays pinned. Otherwise the island shows the system's current session if it's playing, then any session that's playing, then the last one shown.
+- **Which session is shown:** only media that is playing. The system's current session wins if it's playing, then any session that's playing. When playback stops, the last playing session stays (paused) until something else plays.
 - **Source app name and icon:** Microsoft Store apps are resolved with `AppInfo.GetFromAppUserModelId`. Classic desktop apps are matched to their running process, and the name and icon come from the executable.
 - **Accent color:** the cover is downscaled to 32×32 and its saturated pixels are averaged, then brightened so the color stays readable on black.
-- **Volume** uses the Windows Core Audio API (`IAudioEndpointVolume`) on the default playback device.
+- **Volume** uses the Windows Core Audio API on the default playback device. Per-app volume finds the source app's sessions in the volume mixer (`IAudioSessionManager2` / `ISimpleAudioVolume`) by process or package name; if none is found it falls back to the master volume (`IAudioEndpointVolume`).
 - **Window behavior:** a transparent, topmost, layered WPF window with `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`. Fully transparent pixels let clicks through, so only the pill itself takes clicks. A one-second check hides the island while a fullscreen window covers its monitor.
-- **Privacy:** everything runs locally. The app has no network code and no telemetry. The only file it writes is an error log.
+- **Privacy:** everything runs locally. The app has no network code and no telemetry. The only files it writes are the settings and an error log.
 
 ## Building from source
 
@@ -181,7 +187,18 @@ dotnet run
 powershell -ExecutionPolicy Bypass -File build/publish.ps1
 ```
 
-This creates the `.exe`, both zips and `SHA256SUMS.txt` in `artifacts/`. The version comes from `<Version>` in `DynamicIsland.csproj`.
+This creates the `.exe`, both zips and `SHA256SUMS.txt` in `artifacts/`. The version comes from `<Version>` in `DynamicIsland.csproj` (or `-VersionOverride 1.2.3`).
+
+### Publishing a release
+
+Push a version tag and GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) builds everything and publishes the release with the files attached:
+
+```powershell
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+The version in the file names and in the exe comes from the tag.
 
 ### Regenerating assets
 
@@ -204,6 +221,7 @@ Every push to `main` and every pull request is built on GitHub Actions ([`.githu
 windows-dynamic-island/
 ├── App.xaml / App.xaml.cs        App entry point: single instance, tray icon, error logging
 ├── MainWindow.xaml / .xaml.cs    The island: layout, states, animations, mouse input
+├── SettingsWindow.xaml / .cs     Settings window (monitor, size, timings, volume)
 ├── ScreenshotRenderer.cs         --screenshots mode used to generate the README images
 ├── Controls/
 │   ├── ScrubBar.cs               Draggable progress / volume bar
@@ -211,7 +229,8 @@ windows-dynamic-island/
 ├── Services/
 │   ├── MediaService.cs           Reads Windows media sessions, picks one, sends commands
 │   ├── SourceAppResolver.cs      Source app name + icon, bring app to front
-│   ├── VolumeService.cs          System volume and mute (Core Audio COM interop)
+│   ├── VolumeService.cs          App and system volume / mute (Core Audio COM interop)
+│   ├── Settings.cs               User settings (settings.json)
 │   ├── ImageHelpers.cs           Loads cover art, computes the accent color
 │   ├── NativeMethods.cs          Win32: overlay window styles, topmost, fullscreen detection
 │   ├── StartupManager.cs         "Start with Windows" (HKCU Run key)
@@ -220,7 +239,7 @@ windows-dynamic-island/
 ├── docs/images/                  README screenshots
 ├── build/publish.ps1             Release packaging script
 ├── tools/make-icon.ps1           Icon generator
-└── .github/workflows/build.yml   CI
+└── .github/workflows/            CI (build.yml) and tag releases (release.yml)
 ```
 
 ### Island states
@@ -247,13 +266,13 @@ windows-dynamic-island/
 ## FAQ
 
 **Does it work with multiple monitors?**
-The island sits at the top center of the **primary** monitor and only hides for fullscreen apps on that monitor.
+Yes. By default the island sits at the top center of the primary monitor; pick another one in **Settings**. It only hides for fullscreen apps on its own monitor.
 
 **Does it use a lot of resources?**
 CPU use is close to zero when idle: it's one native WPF window driven by Windows events, and the progress timer only runs while the island is expanded. RAM use is around 150 MB, mostly the .NET/WPF runtime.
 
 **Can it control per-app volume?**
-Not yet. The slider controls the system master volume.
+Yes, by default the slider controls the volume of the app that is playing. Switch to the system volume in **Settings**.
 
 **Is it affiliated with Apple?**
 No. It's an independent open-source project inspired by the Dynamic Island concept.
@@ -266,7 +285,7 @@ Issues and pull requests are welcome.
 2. Make your change and check that it builds: `dotnet build`
 3. Open a pull request describing what changed and why.
 
-Ideas for the roadmap: per-app volume, multi-monitor placement, settings window (size, position, hover delay), more live activities (timers, notifications, battery, calls), and an installer.
+Ideas for the roadmap: more live activities (timers, notifications, battery, calls), and an installer.
 
 ## License
 

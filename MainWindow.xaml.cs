@@ -45,6 +45,9 @@ public partial class MainWindow : Window
     private IntPtr _hwnd;
     private readonly bool _demo;
 
+    // Window size at scale 1 (the island animates inside it).
+    private const double BaseWindowWidth = 480, BaseWindowHeight = 270;
+
     public MainWindow() : this(false) { }
 
     /// <param name="demo">Demo mode (screenshots): no media session, no timers, no animations.</param>
@@ -57,9 +60,9 @@ public partial class MainWindow : Window
         _media.Changed += OnMediaChanged;
 
         _progressTimer = Timer(250, (_, _) => { UpdateProgress(); RefreshVolume(); });
-        _hoverTimer = Timer(220, (t, _) => { ((DispatcherTimer)t!).Stop(); if (_hovering) SetExpanded(true); });
+        _hoverTimer = Timer(Settings.Current.HoverDelayMs, (t, _) => { ((DispatcherTimer)t!).Stop(); if (_hovering) SetExpanded(true); });
         _collapseTimer = Timer(450, (t, _) => { ((DispatcherTimer)t!).Stop(); if (!_hovering && !AnyDragging) SetExpanded(false); });
-        _peekTimer = Timer(3500, (t, _) => { ((DispatcherTimer)t!).Stop(); if (!_hovering && !AnyDragging) SetExpanded(false); });
+        _peekTimer = Timer(Settings.Current.PeekDurationMs, (t, _) => { ((DispatcherTimer)t!).Stop(); if (!_hovering && !AnyDragging) SetExpanded(false); });
         _watchTimer = Timer(1000, (_, _) => WatchForeground());
 
         SeekBar.FillBrush = _accent;
@@ -79,7 +82,26 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(Reposition);
+        if (!demo) Settings.Changed += ApplySettings;
+        ApplySettings();
+    }
+
+    /// <summary>Applies the user settings (size, monitor, timings, volume target).</summary>
+    private void ApplySettings()
+    {
+        var s = Settings.Current;
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, s.HoverDelayMs));
+        _peekTimer.Interval = TimeSpan.FromMilliseconds(s.PeekDurationMs);
+        _volume.Target = s.Volume;
+
+        double scale = _demo ? 1 : s.Scale;
+        Root.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? Transform.Identity : new ScaleTransform(scale, scale);
+        Width = BaseWindowWidth * scale;
+        Height = BaseWindowHeight * scale;
+
         Reposition();
+        WatchForeground();
+        if (_expanded) RefreshVolume();
     }
 
     // ---------- window ----------
@@ -127,17 +149,32 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Top center of the monitor chosen in the settings (primary by default).</summary>
     private void Reposition()
     {
         if (_demo) return;
-        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-        Top = 0;
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        var primary = System.Windows.Forms.Screen.PrimaryScreen;
+        var screen = Array.Find(screens, x => x.DeviceName == Settings.Current.Monitor) ?? primary;
+        if (screen == null || primary == null)
+        {
+            Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+            Top = 0;
+            return;
+        }
+
+        // Screen bounds are in device pixels; WPF positions windows in device-independent units.
+        double dpi = primary.Bounds.Width / SystemParameters.PrimaryScreenWidth;
+        if (double.IsNaN(dpi) || dpi <= 0) dpi = 1;
+        var b = screen.Bounds;
+        Left = b.Left / dpi + (b.Width / dpi - Width) / 2;
+        Top = b.Top / dpi;
     }
 
     private void WatchForeground()
     {
         if (_hwnd == IntPtr.Zero) return;
-        bool hide = _userHidden || NativeMethods.IsForegroundFullscreen(_hwnd);
+        bool hide = _userHidden || (Settings.Current.HideInFullscreen && NativeMethods.IsForegroundFullscreen(_hwnd));
         SetHidden(hide);
         if (!_hidden) NativeMethods.KeepTopmost(_hwnd);
     }
@@ -200,8 +237,6 @@ public partial class MainWindow : Window
         PrevBtn.Click += (_, _) => _media.Previous();
         ShuffleBtn.Click += (_, _) => _media.ToggleShuffle();
         RepeatBtn.Click += (_, _) => _media.CycleRepeat();
-        PrevSessionBtn.Click += (_, _) => _media.SwitchSession(-1);
-        NextSessionBtn.Click += (_, _) => _media.SwitchSession(1);
 
         MouseButtonEventHandler openSource = (_, e) =>
         {
@@ -241,13 +276,20 @@ public partial class MainWindow : Window
         startup.Click += (_, _) => StartupManager.Set(startup.IsChecked);
         var hide = new MenuItem { Header = "Hide island" };
         hide.Click += (_, _) => ((App)Application.Current).ToggleIsland();
+        var settings = new MenuItem { Header = "Settings..." };
+        settings.Click += (_, _) => ((App)Application.Current).OpenSettings();
         var exit = new MenuItem { Header = "Exit" };
         exit.Click += (_, _) => ((App)Application.Current).ExitApp();
         menu.Items.Add(startup);
         menu.Items.Add(hide);
+        menu.Items.Add(settings);
         menu.Items.Add(new Separator());
         menu.Items.Add(exit);
-        menu.Opened += (_, _) => startup.IsChecked = StartupManager.IsEnabled;
+        menu.Opened += (_, _) =>
+        {
+            startup.IsChecked = StartupManager.IsEnabled;
+            hide.Header = _userHidden ? "Show island" : "Hide island";
+        };
         return menu;
     }
 
@@ -256,6 +298,7 @@ public partial class MainWindow : Window
     private void OnMediaChanged(MediaState? s, bool trackChanged)
     {
         _state = s;
+        if (!_demo) _volume.SetSource(s?.SourceAppId);
         if (s != null)
         {
             TitleText.Text = string.IsNullOrWhiteSpace(s.Title) ? "Untitled" : s.Title;
@@ -275,9 +318,6 @@ public partial class MainWindow : Window
             RepeatBtn.Foreground = s.Repeat != RepeatMode.None ? _accent : DimBrush;
             SetEqualizer(s.IsPlaying);
 
-            SessionSwitcher.Visibility = s.SessionCount > 1 ? Visibility.Visible : Visibility.Collapsed;
-            SessionText.Text = $"{s.SessionIndex + 1}/{s.SessionCount}";
-
             if (_sourceId != s.SourceAppId) ResolveSource(s.SourceAppId);
             UpdateProgress();
         }
@@ -288,7 +328,7 @@ public partial class MainWindow : Window
         }
 
         ApplyLayout();
-        if (trackChanged && s != null) Peek();
+        if (trackChanged && s != null && Settings.Current.PeekOnTrackChange) Peek();
     }
 
     private async void ResolveSource(string id)
@@ -354,6 +394,8 @@ public partial class MainWindow : Window
         VolumeBar.SetFraction(level.Value);
         VolumeBar.Opacity = muted ? 0.45 : 1;
         VolumeText.Text = muted ? "muted" : $"{Math.Round(v * 100)}%";
+        VolumeBar.ToolTip = _volume.IsAppVolume ? $"{SourceText.Text} volume" : "System volume";
+        MuteBtn.ToolTip = muted ? "Unmute" : "Mute";
         MuteBtn.Content = muted ? GlyphMute : v < 0.01 ? GlyphVol0 : v < 0.34 ? GlyphVol1 : v < 0.67 ? GlyphVol2 : GlyphVol3;
     }
 
