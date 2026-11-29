@@ -32,9 +32,6 @@ public sealed class MediaState
     public bool Shuffle;
     public RepeatMode Repeat;
 
-    public int SessionIndex;
-    public int SessionCount;
-
     /// <summary>Estimated current position (Windows only reports the position on events).</summary>
     public TimeSpan CurrentPosition
     {
@@ -64,7 +61,6 @@ public sealed class MediaService
     private readonly List<Session> _sessions = new();
     private readonly Dictionary<Session, Action> _unhooks = new();
     private Session? _selected;
-    private bool _pinned;
 
     private int _propsVersion;
     private string _title = "", _artist = "", _album = "";
@@ -150,24 +146,22 @@ public sealed class MediaService
         try { return s.GetPlaybackInfo().PlaybackStatus == PlaybackStatus.Playing; } catch { return false; }
     }
 
-    /// <summary>Picks the displayed session: the one pinned by the user, otherwise the one playing.</summary>
+    /// <summary>
+    /// Picks the displayed session: only media that is actually playing is shown.
+    /// The system's current session wins if it is playing, then any playing session.
+    /// When playback stops, the last playing session stays on the island (paused) so it
+    /// can be resumed; sessions that never played are never shown.
+    /// </summary>
     private void Reselect()
     {
-        var selected = Match(_selected);
         Session? system = null;
         try { system = Match(_manager?.GetCurrentSession()); } catch { }
 
-        Session? pick;
-        if (selected != null && (_pinned || IsPlaying(selected)))
-            pick = selected;
-        else
-            pick = (system != null && IsPlaying(system) ? system : null)
+        var pick = (system != null && IsPlaying(system) ? system : null)
+                   ?? (_selected is { } sel && Match(sel) is { } still && IsPlaying(still) ? still : null)
                    ?? _sessions.FirstOrDefault(IsPlaying)
-                   ?? selected
-                   ?? system
-                   ?? _sessions.FirstOrDefault();
+                   ?? Match(_selected);
 
-        if (pick == null) _pinned = false;
         SetSelected(pick);
     }
 
@@ -193,11 +187,7 @@ public sealed class MediaService
         if (IsSelected(s)) LoadProperties(_selected!);
     }
 
-    private void OnPlaybackEvent(Session s)
-    {
-        if (!IsSelected(s) && IsPlaying(s)) _pinned = false; // newly playing media takes over the island
-        Reselect();
-    }
+    private void OnPlaybackEvent(Session s) => Reselect();
 
     private void OnTimelineEvent(Session s)
     {
@@ -257,8 +247,6 @@ public sealed class MediaService
             Album = _album,
             Cover = _cover,
             Accent = _accent,
-            SessionCount = _sessions.Count,
-            SessionIndex = Math.Max(0, _sessions.FindIndex(x => IsSelected(x))),
             PositionTimestamp = DateTimeOffset.Now,
         };
 
@@ -337,16 +325,5 @@ public sealed class MediaService
             _ => RepeatMode.None,
         };
         Run(x => x.TryChangeAutoRepeatModeAsync(next));
-    }
-
-    /// <summary>Cycles through the open media sources (Spotify, browser...).</summary>
-    public void SwitchSession(int delta)
-    {
-        if (_sessions.Count < 2) return;
-        int idx = Math.Max(0, _sessions.FindIndex(x => IsSelected(x)));
-        int next = ((idx + delta) % _sessions.Count + _sessions.Count) % _sessions.Count;
-        _pinned = true;
-        _trackKey = null;
-        SetSelected(_sessions[next]);
     }
 }

@@ -1,0 +1,36 @@
+name: release
+
+# Push a tag like v1.1.0 to build the artifacts and publish a GitHub release:
+#   git tag v1.1.0
+#   git push origin v1.1.0
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          ./build/publish.ps1 -VersionOverride $version
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem artifacts -File | ForEach-Object { $_.FullName }
+          gh release create $tag @files --title "Dynamic Island for Windows $tag" --generate-notes --verify-tag

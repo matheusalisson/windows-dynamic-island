@@ -116,7 +116,7 @@ public static class SourceAppResolver
         catch (Exception ex) { Log.Write("Activate: " + ex.Message); }
     }
 
-    private static string ProcessName(string aumid)
+    internal static string ProcessName(string aumid)
     {
         if (Known.TryGetValue(aumid, out var k)) return k.Process;
         var name = aumid;
