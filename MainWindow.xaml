@@ -152,18 +152,6 @@
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="200" />
                                 </StackPanel>
                             </StackPanel>
-
-                            <StackPanel x:Name="SessionSwitcher" Grid.Column="2" Orientation="Horizontal"
-                                        VerticalAlignment="Top" Margin="0,-6,-8,0" Visibility="Collapsed">
-                                <Button x:Name="PrevSessionBtn" Style="{StaticResource IconButton}" Width="24" Height="24"
-                                        FontSize="10" Content="&#xE76B;" Foreground="{StaticResource Secondary}"
-                                        ToolTip="Previous source" />
-                                <TextBlock x:Name="SessionText" FontSize="11" Foreground="{StaticResource Tertiary}"
-                                           VerticalAlignment="Center" />
-                                <Button x:Name="NextSessionBtn" Style="{StaticResource IconButton}" Width="24" Height="24"
-                                        FontSize="10" Content="&#xE76C;" Foreground="{StaticResource Secondary}"
-                                        ToolTip="Next source" />
-                            </StackPanel>
                         </Grid>
 
                         <!-- progress -->

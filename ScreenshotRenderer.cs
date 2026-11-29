@@ -54,8 +54,6 @@ internal static class ScreenshotRenderer
                 CanRepeat = true,
                 Shuffle = true,
                 Repeat = RepeatMode.List,
-                SessionIndex = 0,
-                SessionCount = 2,
             };
 
             win.ShowDemo(Demo(true), false, "Microsoft Edge", sourceIcon, 0.62);
